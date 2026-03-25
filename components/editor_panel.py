@@ -7,11 +7,33 @@ Renders the text editor with Sarabun font injection and a right-click context-me
 
 Follows the same late-import pattern as chat_panel.py to avoid Pinecone SDK
 initialization at module load time.
+
+Phase 07-01: Document toolbar (Import / Export / Save / Load) added above the title.
 """
+import io
+import json
 import os
+import re
 import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
 import streamlit as st
 import streamlit.components.v1 as stc
+
+# ── Saves directory ────────────────────────────────────────────────────────────
+_SAVES_DIR = Path(__file__).parent.parent / "saves"
+
+
+def _ensure_saves_dir() -> None:
+    _SAVES_DIR.mkdir(exist_ok=True)
+
+
+def _slug(text: str) -> str:
+    """Create a filesystem-safe slug from a title string."""
+    slug = re.sub(r"[^\w\u0E00-\u0E7F\s-]", "", text).strip()
+    slug = re.sub(r"[\s]+", "_", slug)
+    return slug or "untitled"
 
 # ── Component temp dir (written once per process) ─────────────────────────────
 _COMPONENT_DIR = os.path.join(tempfile.gettempdir(), "wijaiwai_editor_v1")
@@ -395,6 +417,181 @@ def _handle_bubble_submit(result: dict) -> None:
         st.rerun()
 
 
+def _toolbar_import() -> None:
+    """Render import file uploader panel and process uploaded file into editor."""
+    st.markdown(
+        '<p style="font-size:0.9rem;font-weight:600;font-family:Prompt,sans-serif;'
+        'margin-bottom:0.2rem;">นำเข้าไฟล์เข้าตัวแก้ไข</p>',
+        unsafe_allow_html=True,
+    )
+    uploaded = st.file_uploader(
+        "เลือกไฟล์เพื่อนำเข้า (DOCX, PDF, TXT)",
+        type=["docx", "pdf", "txt"],
+        key="toolbar_import_file",
+    )
+    if uploaded is not None:
+        file_bytes = uploaded.read()
+        ext = uploaded.name.rsplit(".", 1)[-1].lower()
+        extracted = ""
+        try:
+            if ext == "txt":
+                extracted = file_bytes.decode("utf-8", errors="replace")
+            elif ext == "docx":
+                import docx as python_docx  # python-docx
+                doc = python_docx.Document(io.BytesIO(file_bytes))
+                extracted = "\n".join(p.text for p in doc.paragraphs)
+            elif ext == "pdf":
+                from pdfminer.high_level import extract_text as pdfminer_extract
+                extracted = pdfminer_extract(io.BytesIO(file_bytes)) or ""
+        except Exception as exc:
+            st.error(f"ไม่สามารถอ่านไฟล์ได้: {exc}")
+            return
+
+        # Push into editor via staging-key pattern
+        st.session_state["_editor_pending"] = extracted
+        st.session_state["_editor_write_epoch"] = (
+            st.session_state.get("_editor_write_epoch", 0) + 1
+        )
+        st.session_state["_inhibit_sync"] = True
+        # Set title from filename (strip extension)
+        st.session_state.editor_title = uploaded.name.rsplit(".", 1)[0]
+        # Clear toolbar mode
+        st.session_state["_toolbar_mode"] = None
+        st.success(f"นำเข้า '{uploaded.name}' สำเร็จแล้ว")
+        st.rerun()
+
+    col_cancel, _ = st.columns([1, 4])
+    with col_cancel:
+        if st.button("ยกเลิก", key="btn_import_cancel", use_container_width=True):
+            st.session_state["_toolbar_mode"] = None
+            st.rerun()
+
+
+def _toolbar_export() -> None:
+    """Build a DOCX in memory and show a download button for the current editor content."""
+    import docx as python_docx  # python-docx
+
+    title = st.session_state.get("editor_title", "") or "document"
+    content = st.session_state.get("editor_content", "")
+
+    doc = python_docx.Document()
+    if title:
+        doc.add_heading(title, level=1)
+    for line in content.split("\n"):
+        doc.add_paragraph(line)
+
+    buf = io.BytesIO()
+    doc.save(buf)
+    buf.seek(0)
+
+    safe_title = _slug(title) or "document"
+    st.download_button(
+        label="ดาวน์โหลด DOCX",
+        data=buf.getvalue(),
+        file_name=f"{safe_title}.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        key="btn_export_download",
+    )
+    col_cancel, _ = st.columns([1, 4])
+    with col_cancel:
+        if st.button("ปิด", key="btn_export_cancel", use_container_width=True):
+            st.session_state["_toolbar_mode"] = None
+            st.rerun()
+
+
+def _toolbar_save_as() -> None:
+    """Render Save As panel: text input for filename + confirm button."""
+    st.markdown(
+        '<p style="font-size:0.9rem;font-weight:600;font-family:Prompt,sans-serif;'
+        'margin-bottom:0.2rem;">บันทึกเป็น...</p>',
+        unsafe_allow_html=True,
+    )
+    default_name = st.session_state.get("editor_title", "") or "untitled"
+    filename_input = st.text_input(
+        "ชื่อไฟล์ (ไม่ต้องใส่นามสกุล)",
+        value=default_name,
+        key="toolbar_save_as_name",
+        placeholder="ชื่อไฟล์...",
+    )
+    col_ok, col_cancel, _ = st.columns([1, 1, 3])
+    with col_ok:
+        if st.button("บันทึก", key="btn_save_as_confirm", use_container_width=True):
+            _do_save(filename_input.strip())
+    with col_cancel:
+        if st.button("ยกเลิก", key="btn_save_as_cancel", use_container_width=True):
+            st.session_state["_toolbar_mode"] = None
+            st.rerun()
+
+
+def _do_save(filename: str | None = None) -> None:
+    """Write editor content to saves/<slug>.json and show a toast notification."""
+    _ensure_saves_dir()
+    title = st.session_state.get("editor_title", "") or "untitled"
+    content = st.session_state.get("editor_content", "")
+
+    if not filename:
+        filename = title
+
+    slug = _slug(filename)
+    save_path = _SAVES_DIR / f"{slug}.json"
+    payload = {
+        "title": title,
+        "content": content,
+        "saved_at": datetime.now(tz=timezone.utc).isoformat(),
+    }
+    save_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    st.session_state["_save_filename"] = slug
+    st.session_state["_toolbar_mode"] = None
+    st.toast(f"บันทึกแล้ว: {slug}.json")
+    st.rerun()
+
+
+def _toolbar_load() -> None:
+    """Render Load panel: list saved files and load selected one into editor."""
+    _ensure_saves_dir()
+    save_files = sorted(_SAVES_DIR.glob("*.json"))
+
+    if not save_files:
+        st.info("ยังไม่มีไฟล์ที่บันทึกไว้")
+        col_cancel, _ = st.columns([1, 4])
+        with col_cancel:
+            if st.button("ปิด", key="btn_load_cancel_empty", use_container_width=True):
+                st.session_state["_toolbar_mode"] = None
+                st.rerun()
+        return
+
+    options = [f.stem for f in save_files]
+    st.markdown(
+        '<p style="font-size:0.9rem;font-weight:600;font-family:Prompt,sans-serif;'
+        'margin-bottom:0.2rem;">เลือกไฟล์ที่ต้องการโหลด</p>',
+        unsafe_allow_html=True,
+    )
+    selected = st.selectbox("ไฟล์ที่บันทึกไว้", options=options, key="toolbar_load_select")
+
+    col_ok, col_cancel, _ = st.columns([1, 1, 3])
+    with col_ok:
+        if st.button("โหลด", key="btn_load_confirm", use_container_width=True):
+            save_path = _SAVES_DIR / f"{selected}.json"
+            try:
+                payload = json.loads(save_path.read_text(encoding="utf-8"))
+            except Exception as exc:
+                st.error(f"ไม่สามารถโหลดไฟล์ได้: {exc}")
+                return
+            st.session_state["_editor_pending"] = payload.get("content", "")
+            st.session_state["_editor_write_epoch"] = (
+                st.session_state.get("_editor_write_epoch", 0) + 1
+            )
+            st.session_state["_inhibit_sync"] = True
+            st.session_state.editor_title = payload.get("title", selected)
+            st.session_state["_save_filename"] = selected
+            st.session_state["_toolbar_mode"] = None
+            st.rerun()
+    with col_cancel:
+        if st.button("ยกเลิก", key="btn_load_cancel", use_container_width=True):
+            st.session_state["_toolbar_mode"] = None
+            st.rerun()
+
+
 def render_editor_panel():
     """Render the editor workspace (center column) with JS textarea and Sarabun font."""
     # --- Prompt font enforcement for editor panel (REQ-027) ---
@@ -415,6 +612,57 @@ def render_editor_panel():
         'margin-bottom:0.3rem;">Research Workspace</p>',
         unsafe_allow_html=True,
     )
+
+    # --- Toolbar (Task 1: 4-button row above title) ---
+    # Initialize toolbar-related session state keys
+    if "_toolbar_mode" not in st.session_state:
+        st.session_state["_toolbar_mode"] = None
+    if "_save_filename" not in st.session_state:
+        st.session_state["_save_filename"] = None
+
+    tb1, tb2, tb3, tb4, tb5 = st.columns([1, 1, 1, 1, 3])
+    with tb1:
+        import_btn = st.button("📥 นำเข้า", key="btn_toolbar_import", use_container_width=True)
+    with tb2:
+        export_btn = st.button("📤 ส่งออก", key="btn_toolbar_export", use_container_width=True)
+    with tb3:
+        save_btn = st.button("💾 บันทึก", key="btn_toolbar_save", use_container_width=True)
+    with tb4:
+        load_btn = st.button("📂 โหลด", key="btn_toolbar_load", use_container_width=True)
+    # tb5 is spacer
+
+    # Button press: set mode and rerun
+    if import_btn:
+        st.session_state["_toolbar_mode"] = "import"
+        st.rerun()
+    if export_btn:
+        st.session_state["_toolbar_mode"] = "export"
+        st.rerun()
+    if save_btn:
+        if st.session_state.get("_save_filename"):
+            # Direct overwrite save
+            _do_save(st.session_state["_save_filename"])
+        else:
+            st.session_state["_toolbar_mode"] = "save_as"
+            st.rerun()
+    if load_btn:
+        st.session_state["_toolbar_mode"] = "load"
+        st.rerun()
+
+    # Toolbar panel rendering (below button row, above title)
+    _mode = st.session_state.get("_toolbar_mode")
+    if _mode == "import":
+        with st.container(border=True):
+            _toolbar_import()
+    elif _mode == "export":
+        with st.container(border=True):
+            _toolbar_export()
+    elif _mode == "save_as":
+        with st.container(border=True):
+            _toolbar_save_as()
+    elif _mode == "load":
+        with st.container(border=True):
+            _toolbar_load()
 
     # --- Title input ---
     if "editor_title" not in st.session_state:
