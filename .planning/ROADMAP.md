@@ -197,10 +197,10 @@ Plans:
 **Goal:** Add a "สร้างงานวิจัย" tab next to the editor tab. Tab contains a template selector (Abstract, Chapter 1–5). On submit, AI generates the section content and result appears below the editor for user confirmation before insertion.
 
 **Depends on:** Phases 3, 4
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 08-01-PLAN.md — Research template tab (selectbox + AI generation + result panel)
+- [x] 08-01-PLAN.md — Research template tab (selectbox + AI generation + result panel)
 
 **Success criteria:**
 - Two tabs render: "แก้ไขโครงงานวิจัย" (existing, zero regression) and "สร้างงานวิจัย" (new)

@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 07-document-toolbar/07-01-PLAN.md
-last_updated: "2026-03-25T05:17:13.604Z"
+stopped_at: Completed 08-research-template-tab/08-01-PLAN.md
+last_updated: "2026-03-25T05:55:00.000Z"
 progress:
   total_phases: 3
   completed_phases: 1
@@ -21,8 +21,8 @@ progress:
 
 ## Current Position
 
-Phase: 07 (document-toolbar) — COMPLETE
-Plan: 1 of 1 (all complete)
+Phase: 08 (research-template-tab) — EXECUTING
+Plan: 1 of 1
 
 ## Project Context
 
@@ -93,6 +93,8 @@ Plan: 1 of 1 (all complete)
 | _inhibit_sync flag on bubble confirm (04-03) | Discards stale JS sync echo that arrives after Python-side pending write; prevents echo loop |
 | _toolbar_mode flag dispatches inline panel (07-01) | None/import/export/save_as/load; collapsing to None after action keeps UI clean without navigation |
 | _save_filename slug persists in session state (07-01) | Enables direct Save overwrite without re-showing Save As dialog on subsequent saves |
+| st.tabs (not st.radio) for editor mode switching (08-01) | key parameter persists active tab across reruns; without it, st.rerun() after template generation resets to Tab 1 |
+| Template result appends (not replaces) editor content (08-01) | Append semantics via _editor_pending staging key; warning text informs user; mirrors custom instruction replace with clearer intent |
 
 ---
 
@@ -128,6 +130,7 @@ None at this time — planning complete, ready to execute.
 - 2026-03-24: Plan 04-02 complete — Dual-mode chat panel: st.tabs() wrapper with Tab 1 (existing RAG chat, zero regression) and Tab 2 (คำสั่งพิเศษ — custom instruction rewrites editor content via stream_answer + _editor_pending staging key); 3 new AppTest tests in TestCustomInstruction (commits: df4124a, 73ee499, 8dc87ec).
 - 2026-03-24: Plan 04-03 complete — Right-click bubble JS component: declare_component("right_click_editor") replaces st.text_area; contextmenu bubble with edit/append modes; cmd_id dedup, write_epoch sync, review panel with confirm/cancel; AI result requires explicit user confirmation before modifying editor_content (commit: ae20653). Phase 4 (editor-workspace) fully complete.
 - 2026-03-25: Plan 07-01 complete — Document toolbar: 4-button row (นำเข้า/ส่งออก/บันทึก/โหลด) above editor title; Import TXT/DOCX/PDF via existing parsers; Export in-memory DOCX via st.download_button; Save/Save As JSON to saves/; Load from saves/ selectbox — all using _editor_pending staging-key pattern (commit: 5fa0ef5). Phase 7 (document-toolbar) complete.
+- 2026-03-25: Plan 08-01 complete — Research template tab: two-tab editor panel (แก้ไขโครงงานวิจัย + สร้างงานวิจัย); TEMPLATE_OPTIONS/TEMPLATE_PROMPTS for abstract + chapters 1-5; context-aware prompt construction; AI generation streams inline; template_ai_result result panel with confirm (appends via _editor_pending) and cancel (commit: 5d12182). Phase 8 (research-template-tab) complete.
 
 ---
 
@@ -149,9 +152,9 @@ None at this time — planning complete, ready to execute.
 ## Session Continuity
 
 Next action: Plan and execute next phase
-Stopped at: Completed 07-document-toolbar/07-01-PLAN.md
+Stopped at: Completed 08-research-template-tab/08-01-PLAN.md
 
 ---
 
 *State for Wijaiwai v1.0*
-*Last updated: 2026-03-25 — Completed plan 07-01 (document-toolbar) — toolbar with import/export/save/load*
+*Last updated: 2026-03-25 — Completed plan 08-01 (research-template-tab) — two-tab editor with AI template generation*
