@@ -178,10 +178,10 @@ Plans:
 **Goal:** Add a toolbar row above the editor title with four document management buttons: Import (DOCX/PDF/TXT → editor), Export (editor → DOCX download), Save/Save As (named JSON files in `saves/`), and Load (restore saved content + title). No AI involved — pure file I/O.
 
 **Depends on:** Phase 4
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 07-01-PLAN.md — Document toolbar (import/export/save/load)
+- [x] 07-01-PLAN.md — Document toolbar (import/export/save/load)
 
 **Success criteria:**
 - Toolbar row with 4 buttons renders above editor title in a single row
