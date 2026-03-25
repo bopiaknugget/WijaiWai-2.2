@@ -216,10 +216,10 @@ Plans:
 **Goal:** Add a centered "ตรวจงาน" button below the editor. AI acts as expert academic reviewer: scores content, highlights strengths (green) and weaknesses (red), provides concise recommendations. A follow-up "แก้ไขตามคำแนะนำ" button applies the suggested changes to the editor.
 
 **Depends on:** Phases 3, 4
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 09-01-PLAN.md — Expert review button + colored output + apply-recommendations flow
+- [x] 09-01-PLAN.md — Expert review button + colored output + apply-recommendations flow
 
 **Success criteria:**
 - "ตรวจงาน" button renders centered below editor
