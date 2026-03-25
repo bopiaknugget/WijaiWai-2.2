@@ -3,8 +3,8 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: unknown
-stopped_at: Completed 09-expert-review/09-01-PLAN.md
-last_updated: "2026-03-25T05:59:06.567Z"
+stopped_at: Completed 10-auto-citation/10-01-PLAN.md
+last_updated: "2026-03-25T06:03:01.379Z"
 progress:
   total_phases: 3
   completed_phases: 1
@@ -21,7 +21,7 @@ progress:
 
 ## Current Position
 
-Phase: 09 (expert-review) — EXECUTING
+Phase: 10 (auto-citation) — EXECUTING
 Plan: 1 of 1
 
 ## Project Context
@@ -97,6 +97,9 @@ Plan: 1 of 1
 | Template result appends (not replaces) editor content (08-01) | Append semantics via _editor_pending staging key; warning text informs user; mirrors custom instruction replace with clearer intent |
 | stream_answer called with empty doc_list for ตรวจงาน review and revision (09-01) | Expert review is pure AI judgment on editor content; no RAG retrieval needed |
 | _review_apply_pending popped before review_result re-read (09-01) | Ensures revision call executes exactly once per click even across Streamlit reruns |
+| citation_ai_result stores cited_text + original_content + doc_count (10-01) | Approval panel needs doc_count for info message; original_content captured at call time for preview expander |
+| _build_doc_context uses session-state doc_list only — no storage import (10-01) | doc_list is already populated in session state; avoids module-level import side effects |
+| Content truncated to MAX_CONTENT_CHARS=3000 before AI call (10-01) | Prevents token limit issues for long editor content; user-visible caption warns about truncation |
 
 ---
 
@@ -134,6 +137,7 @@ None at this time — planning complete, ready to execute.
 - 2026-03-25: Plan 07-01 complete — Document toolbar: 4-button row (นำเข้า/ส่งออก/บันทึก/โหลด) above editor title; Import TXT/DOCX/PDF via existing parsers; Export in-memory DOCX via st.download_button; Save/Save As JSON to saves/; Load from saves/ selectbox — all using _editor_pending staging-key pattern (commit: 5fa0ef5). Phase 7 (document-toolbar) complete.
 - 2026-03-25: Plan 09-01 complete — Expert review (ตรวจงาน): centered review button with empty-content guard, REVIEW_SYSTEM structured prompt, _render_review_html() green/red color-coding, แก้ไขตามคำแนะนำ revision button using _editor_pending staging-key (commit: 7989c6b). Phase 9 (expert-review) complete.
 - 2026-03-25: Plan 08-01 complete — Research template tab: two-tab editor panel (แก้ไขโครงงานวิจัย + สร้างงานวิจัย); TEMPLATE_OPTIONS/TEMPLATE_PROMPTS for abstract + chapters 1-5; context-aware prompt construction; AI generation streams inline; template_ai_result result panel with confirm (appends via _editor_pending) and cancel (commit: 5d12182). Phase 8 (research-template-tab) complete.
+- 2026-03-25: Plan 10-01 complete — Auto-citation (อ้างอิงอัตโนมัติ): APA7 citation prompt with doc-grounding, _build_doc_context() helper, 3000-char truncation guard, streaming preview, approval panel with confirm/_editor_pending staging key and cancel (commit: 31d4d15). Phase 10 (auto-citation) complete. v1.0 milestone DONE.
 
 ---
 
@@ -155,9 +159,9 @@ None at this time — planning complete, ready to execute.
 ## Session Continuity
 
 Next action: Plan and execute next phase
-Stopped at: Completed 09-expert-review/09-01-PLAN.md
+Stopped at: Completed 10-auto-citation/10-01-PLAN.md
 
 ---
 
 *State for Wijaiwai v1.0*
-*Last updated: 2026-03-25 — Completed plan 09-01 (expert-review) — ตรวจงาน expert review button with color-coded feedback and one-click revision*
+*Last updated: 2026-03-25 — Completed plan 10-01 (auto-citation) — APA7 auto-citation with doc-grounded prompt, approval panel, _editor_pending staging key*

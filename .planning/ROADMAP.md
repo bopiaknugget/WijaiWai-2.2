@@ -235,10 +235,10 @@ Plans:
 **Goal:** Add an "อ้างอิงอัตโนมัติ" button. AI reads editor content + knowledge base document metadata and generates APA7 in-text citations and a reference list. Result shown for user approval before inserting into editor.
 
 **Depends on:** Phases 1, 2, 3, 4
-**Plans:** 1 plan
+**Plans:** 1/1 plans complete
 
 Plans:
-- [ ] 10-01-PLAN.md — Auto citation APA7 (prompt engineering + approval flow)
+- [x] 10-01-PLAN.md — Auto citation APA7 (prompt engineering + approval flow)
 
 **Success criteria:**
 - Button visible in editor panel
