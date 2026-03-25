@@ -10,6 +10,7 @@ initialization at module load time.
 
 Phase 07-01: Document toolbar (Import / Export / Save / Load) added above the title.
 Phase 08-01: Research template tab added (บทคัดย่อ + บทที่ 1–5 generation via stream_answer).
+Phase 09-01: Expert review button (ตรวจงาน) + revision button (แก้ไขตามคำแนะนำ).
 """
 import io
 import json
@@ -64,6 +65,48 @@ TEMPLATE_PROMPTS = {
         "สรุปผลการวิจัย, อภิปรายผล, ข้อเสนอแนะ และข้อเสนอแนะสำหรับการวิจัยครั้งต่อไป"
     ),
 }
+
+
+# ── Expert review prompt (Phase 09-01) ────────────────────────────────────────
+REVIEW_SYSTEM = """คุณคือผู้เชี่ยวชาญด้านการวิจัยทางวิชาการ ประเมินเนื้อหาที่ได้รับในฐานะกรรมการตรวจงานวิจัย
+
+ให้ผลลัพธ์ในรูปแบบนี้เท่านั้น — ห้ามเพิ่มหัวข้ออื่น:
+
+**คะแนนรวม:** X/10
+
+**จุดเด่น (สีเขียว):**
+- [ระบุส่วนหรือประโยคที่ดี พร้อมเหตุผลสั้นๆ]
+
+**จุดที่ควรปรับปรุง (สีแดง):**
+- [ระบุส่วนหรือประโยคที่ควรแก้ไข พร้อมเหตุผลและข้อเสนอแนะ]
+
+**ข้อเสนอแนะโดยรวม:**
+[สรุป 2–3 ประโยค ไม่ยาวเกินไป]
+
+ใช้ภาษาไทยที่ชัดเจน ตรงประเด็น ไม่เยิ่นเย้อ"""
+
+
+def _render_review_html(text: str) -> str:
+    """Wrap review section headers with color highlights for readability."""
+    lines = text.split("\n")
+    out = []
+    mode = None
+    for line in lines:
+        if "จุดเด่น" in line or "สีเขียว" in line:
+            mode = "green"
+            out.append(f'<span style="color:#16a34a;font-weight:600">{line}</span>')
+        elif "จุดที่ควรปรับปรุง" in line or "สีแดง" in line:
+            mode = "red"
+            out.append(f'<span style="color:#dc2626;font-weight:600">{line}</span>')
+        elif line.startswith("- ") and mode == "green":
+            out.append(f'<span style="color:#15803d">{line}</span>')
+        elif line.startswith("- ") and mode == "red":
+            out.append(f'<span style="color:#b91c1c">{line}</span>')
+        else:
+            if "คะแนนรวม" in line or "ข้อเสนอแนะโดยรวม" in line:
+                mode = None
+            out.append(line)
+    return "\n".join(out)
 
 
 def _ensure_saves_dir() -> None:
@@ -931,4 +974,76 @@ def render_editor_panel():
         with c2:
             if st.button("ยกเลิก", key="btn_cancel_template", use_container_width=True):
                 st.session_state.pop("template_ai_result", None)
+                st.rerun()
+
+    # --- Expert Review Panel (Phase 09-01) ---
+    # Handle pending revision apply before rendering any review UI
+    review_result = st.session_state.get("review_ai_result")
+    if st.session_state.pop("_review_apply_pending", False) and review_result:
+        from services.rag import stream_answer
+
+        review_text = review_result["text"]
+        original = review_result["original_content"]
+        revise_query = (
+            f"แก้ไขเนื้อหางานวิจัยต่อไปนี้ตามคำแนะนำที่ได้รับ "
+            f"โดยคงโครงสร้างเดิมไว้ แต่ปรับปรุงจุดอ่อนที่ระบุ\n\n"
+            f"คำแนะนำจากการตรวจ:\n{review_text}\n\n"
+            f"เนื้อหาเดิม:\n{original}"
+        )
+        with st.spinner("กำลังแก้ไขตามคำแนะนำ..."):
+            gen, _state, _citations = stream_answer(revise_query, [])
+            revised_text = st.write_stream(gen)
+        if revised_text:
+            st.session_state["_editor_pending"] = revised_text
+            st.session_state["_editor_write_epoch"] = st.session_state.get("_editor_write_epoch", 0) + 1
+            st.session_state["_inhibit_sync"] = True
+            st.session_state.pop("review_ai_result", None)
+            st.rerun()
+
+    # Review result panel
+    review_result = st.session_state.get("review_ai_result")
+    if review_result:
+        st.divider()
+        st.markdown(
+            '<p style="font-size:1rem;font-weight:700;font-family:Prompt,sans-serif;">ผลการตรวจงาน</p>',
+            unsafe_allow_html=True,
+        )
+        rendered = _render_review_html(review_result["text"])
+        st.markdown(rendered, unsafe_allow_html=True)
+
+        rev_col1, rev_col2 = st.columns([1, 4])
+        with rev_col1:
+            if st.button("✏️ แก้ไขตามคำแนะนำ", key="btn_apply_review", use_container_width=True):
+                st.session_state["_review_apply_pending"] = True
+                st.rerun()
+        with rev_col2:
+            if st.button("ปิด", key="btn_close_review", use_container_width=True):
+                st.session_state.pop("review_ai_result", None)
+                st.rerun()
+
+    # "ตรวจงาน" button — centered, below all result panels
+    st.divider()
+    _, center_col, _ = st.columns([2, 1, 2])
+    content = st.session_state.get("editor_content", "").strip()
+    with center_col:
+        review_btn = st.button("🔍 ตรวจงาน", key="btn_review_work", use_container_width=True)
+
+    if review_btn:
+        if not content:
+            st.warning("กรุณาใส่เนื้อหาในตัวแก้ไขก่อนตรวจงาน")
+        else:
+            from services.rag import stream_answer
+
+            title = st.session_state.get("editor_title", "").strip()
+            title_line = f"ชื่อเรื่อง: {title}\n\n" if title else ""
+            query = f"{REVIEW_SYSTEM}\n\n{title_line}เนื้อหาที่ต้องการตรวจ:\n{content}"
+
+            with st.spinner("กำลังตรวจงาน..."):
+                gen, _state, _citations = stream_answer(query, [])
+                review_text = st.write_stream(gen)
+            if review_text:
+                st.session_state["review_ai_result"] = {
+                    "text": review_text,
+                    "original_content": content,
+                }
                 st.rerun()
