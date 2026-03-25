@@ -9,6 +9,7 @@ Follows the same late-import pattern as chat_panel.py to avoid Pinecone SDK
 initialization at module load time.
 
 Phase 07-01: Document toolbar (Import / Export / Save / Load) added above the title.
+Phase 08-01: Research template tab added (บทคัดย่อ + บทที่ 1–5 generation via stream_answer).
 """
 import io
 import json
@@ -23,6 +24,46 @@ import streamlit.components.v1 as stc
 
 # ── Saves directory ────────────────────────────────────────────────────────────
 _SAVES_DIR = Path(__file__).parent.parent / "saves"
+
+# ── Research template definitions (Phase 08-01) ────────────────────────────────
+TEMPLATE_OPTIONS = {
+    "บทคัดย่อ (Abstract)": "abstract",
+    "บทที่ 1 — บทนำ": "chapter_1",
+    "บทที่ 2 — เอกสารและงานวิจัยที่เกี่ยวข้อง": "chapter_2",
+    "บทที่ 3 — วิธีดำเนินการวิจัย": "chapter_3",
+    "บทที่ 4 — ผลการวิจัย": "chapter_4",
+    "บทที่ 5 — สรุปผล อภิปราย และข้อเสนอแนะ": "chapter_5",
+}
+
+TEMPLATE_PROMPTS = {
+    "abstract": (
+        "เขียนบทคัดย่อ (Abstract) ภาษาไทยสำหรับงานวิจัย โดยครอบคลุม: "
+        "ความเป็นมาและความสำคัญของปัญหา, วัตถุประสงค์, วิธีดำเนินการวิจัย, "
+        "ผลการวิจัย และข้อสรุป ความยาวประมาณ 200–300 คำ"
+    ),
+    "chapter_1": (
+        "เขียนบทที่ 1 (บทนำ) ของงานวิจัยภาษาไทย ประกอบด้วย: "
+        "ความเป็นมาและความสำคัญของปัญหา, วัตถุประสงค์ของการวิจัย, "
+        "ขอบเขตของการวิจัย, นิยามศัพท์เฉพาะ และประโยชน์ที่คาดว่าจะได้รับ"
+    ),
+    "chapter_2": (
+        "เขียนบทที่ 2 (เอกสารและงานวิจัยที่เกี่ยวข้อง) ภาษาไทย โดยสรุปแนวคิด ทฤษฎี "
+        "และงานวิจัยที่เกี่ยวข้องที่ค้นพบจากเอกสารที่มีอยู่"
+    ),
+    "chapter_3": (
+        "เขียนบทที่ 3 (วิธีดำเนินการวิจัย) ภาษาไทย ประกอบด้วย: "
+        "รูปแบบการวิจัย, ประชากรและกลุ่มตัวอย่าง, เครื่องมือที่ใช้ในการวิจัย, "
+        "การเก็บรวบรวมข้อมูล และการวิเคราะห์ข้อมูล"
+    ),
+    "chapter_4": (
+        "เขียนบทที่ 4 (ผลการวิจัย) ภาษาไทย นำเสนอผลการวิเคราะห์ข้อมูล "
+        "ตามวัตถุประสงค์ของการวิจัยอย่างเป็นระบบ"
+    ),
+    "chapter_5": (
+        "เขียนบทที่ 5 (สรุปผล อภิปรายผล และข้อเสนอแนะ) ภาษาไทย ประกอบด้วย: "
+        "สรุปผลการวิจัย, อภิปรายผล, ข้อเสนอแนะ และข้อเสนอแนะสำหรับการวิจัยครั้งต่อไป"
+    ),
+}
 
 
 def _ensure_saves_dir() -> None:
@@ -679,42 +720,101 @@ def render_editor_panel():
     if "_editor_write_epoch" not in st.session_state:
         st.session_state["_editor_write_epoch"] = 0
 
-    component_fn = _get_editor_component()
-    component_result = component_fn(
-        key="editor_component",
-        editor_content=st.session_state.get("editor_content", ""),
-        write_epoch=st.session_state.get("_editor_write_epoch", 0),
-        select_start=st.session_state.get("_editor_select_start", -1),
-        select_end=st.session_state.get("_editor_select_end", -1),
-        height=400,
-        default=None,
-    )
+    # --- Two-tab structure (Task 1: wrap editor + template UI) ---
+    editor_tab, template_tab = st.tabs(["✏️ แก้ไขโครงงานวิจัย", "📝 สร้างงานวิจัย"])
 
-    # Process component result
-    if component_result is not None and isinstance(component_result, dict):
-        result_type = component_result.get("type")
+    with editor_tab:
+        component_fn = _get_editor_component()
+        component_result = component_fn(
+            key="editor_component",
+            editor_content=st.session_state.get("editor_content", ""),
+            write_epoch=st.session_state.get("_editor_write_epoch", 0),
+            select_start=st.session_state.get("_editor_select_start", -1),
+            select_end=st.session_state.get("_editor_select_end", -1),
+            height=400,
+            default=None,
+        )
 
-        if result_type == "sync":
-            # Bidirectional sync: JS textarea text changed.
-            # _inhibit_sync is set when Python just wrote a pending edit — skip the
-            # stale JS echo that would otherwise overwrite the new content.
-            if st.session_state.pop("_inhibit_sync", False):
-                pass  # stale sync from before the pending write — discard
-            else:
-                new_text = component_result.get("text", "")
-                if new_text != st.session_state.get("editor_content", ""):
-                    st.session_state.editor_content = new_text
+        # Process component result
+        if component_result is not None and isinstance(component_result, dict):
+            result_type = component_result.get("type")
 
-        elif result_type == "bubble":
-            # Right-click bubble submitted — deduplication guard prevents re-firing on
-            # every Streamlit rerun (custom components re-send their last value each run).
-            incoming_cmd_id = component_result.get("cmd_id")
-            last_cmd_id = st.session_state.get("_last_bubble_id")
-            if incoming_cmd_id is not None and incoming_cmd_id == last_cmd_id:
-                pass  # Already processed this command — skip
-            else:
-                st.session_state["_last_bubble_id"] = incoming_cmd_id
-                _handle_bubble_submit(component_result)
+            if result_type == "sync":
+                # Bidirectional sync: JS textarea text changed.
+                # _inhibit_sync is set when Python just wrote a pending edit — skip the
+                # stale JS echo that would otherwise overwrite the new content.
+                if st.session_state.pop("_inhibit_sync", False):
+                    pass  # stale sync from before the pending write — discard
+                else:
+                    new_text = component_result.get("text", "")
+                    if new_text != st.session_state.get("editor_content", ""):
+                        st.session_state.editor_content = new_text
+
+            elif result_type == "bubble":
+                # Right-click bubble submitted — deduplication guard prevents re-firing on
+                # every Streamlit rerun (custom components re-send their last value each run).
+                incoming_cmd_id = component_result.get("cmd_id")
+                last_cmd_id = st.session_state.get("_last_bubble_id")
+                if incoming_cmd_id is not None and incoming_cmd_id == last_cmd_id:
+                    pass  # Already processed this command — skip
+                else:
+                    st.session_state["_last_bubble_id"] = incoming_cmd_id
+                    _handle_bubble_submit(component_result)
+
+    with template_tab:
+        # Task 2: Template selector UI
+        selected_label = st.selectbox(
+            "เลือกส่วนที่ต้องการสร้าง",
+            options=list(TEMPLATE_OPTIONS.keys()),
+            key="template_section_select",
+        )
+
+        extra_instruction = st.text_area(
+            "รายละเอียดเพิ่มเติม (ไม่บังคับ)",
+            key="template_extra_instruction",
+            placeholder="เช่น หัวข้อวิจัย, กลุ่มตัวอย่าง, วัตถุประสงค์...",
+            height=80,
+        )
+
+        generate_btn = st.button(
+            "สร้างเนื้อหา",
+            key="btn_template_generate",
+            use_container_width=False,
+        )
+
+        # Task 3: Prompt construction + Task 4: AI call
+        if generate_btn:
+            from services.rag import stream_answer
+
+            # Build query
+            section_key = TEMPLATE_OPTIONS[selected_label]
+            base_prompt = TEMPLATE_PROMPTS[section_key]
+
+            title = st.session_state.get("editor_title", "").strip()
+            current_content = st.session_state.get("editor_content", "").strip()
+            doc_list = st.session_state.get("doc_list", [])
+
+            context_parts = []
+            if title:
+                context_parts.append(f"ชื่อเรื่องงานวิจัย: {title}")
+            if current_content:
+                preview = current_content[:500] + ("..." if len(current_content) > 500 else "")
+                context_parts.append(f"เนื้อหาที่มีอยู่แล้ว (สรุป):\n{preview}")
+            if extra_instruction.strip():
+                context_parts.append(f"รายละเอียดเพิ่มเติมจากผู้ใช้: {extra_instruction.strip()}")
+
+            context_str = "\n\n".join(context_parts)
+            query = f"{base_prompt}\n\n{context_str}" if context_str else base_prompt
+
+            with st.spinner("กำลังสร้างเนื้อหา..."):
+                gen, _state, _citations = stream_answer(query, doc_list)
+                result_text = st.write_stream(gen)
+            if result_text:
+                st.session_state["template_ai_result"] = {
+                    "text": result_text,
+                    "section": selected_label,
+                }
+                st.rerun()
 
     # --- AI Result Panel (right-click bubble output) ---
     # Displayed BELOW the editor and action buttons; does not modify editor_content.
@@ -802,4 +902,33 @@ def render_editor_panel():
         with custom_col2:
             if st.button("ยกเลิก", key="btn_cancel_custom_result", use_container_width=True):
                 st.session_state.pop("custom_instruction_ai_result", None)
+                st.rerun()
+
+    # --- Template Result Panel (Phase 08-01, Task 5) ---
+    # Displayed BELOW the editor tabs; requires explicit confirmation before modifying editor_content.
+    template_result = st.session_state.get("template_ai_result")
+    if template_result:
+        st.divider()
+        st.markdown(
+            '<p style="font-size:0.95rem;font-weight:700;font-family:Prompt,sans-serif;">ผลลัพธ์จากเทมเพลต</p>',
+            unsafe_allow_html=True,
+        )
+        st.caption(f"ส่วน: {template_result['section']}")
+        st.warning("การยืนยันจะ **เพิ่มเนื้อหา** ต่อท้ายตัวแก้ไข")
+        with st.container(border=True):
+            st.markdown(template_result["text"])
+        c1, c2 = st.columns([1, 4])
+        with c1:
+            if st.button("ยืนยัน — เพิ่มเนื้อหา", key="btn_confirm_template", use_container_width=True):
+                current = st.session_state.get("editor_content", "")
+                sep = "\n\n" if current.strip() else ""
+                new_content = current + sep + template_result["text"]
+                st.session_state["_editor_pending"] = new_content
+                st.session_state["_editor_write_epoch"] = st.session_state.get("_editor_write_epoch", 0) + 1
+                st.session_state["_inhibit_sync"] = True
+                st.session_state.pop("template_ai_result", None)
+                st.rerun()
+        with c2:
+            if st.button("ยกเลิก", key="btn_cancel_template", use_container_width=True):
+                st.session_state.pop("template_ai_result", None)
                 st.rerun()
