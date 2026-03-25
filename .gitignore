@@ -1,0 +1,31 @@
+# Secrets and credentials
+.env
+.streamlit/secrets.toml
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+
+# Virtual environment
+venv/
+env/
+.venv/
+
+# Data files (runtime-generated)
+summaries.json
+documents.json
+saves/
+*.tmp
+
+# Large media / screenshots
+errors_pics/
+
+# Claude Code local state
+.claude/
+
+# OS files
+.DS_Store
+Thumbs.db
