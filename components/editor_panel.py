@@ -11,6 +11,7 @@ initialization at module load time.
 Phase 07-01: Document toolbar (Import / Export / Save / Load) added above the title.
 Phase 08-01: Research template tab added (บทคัดย่อ + บทที่ 1–5 generation via stream_answer).
 Phase 09-01: Expert review button (ตรวจงาน) + revision button (แก้ไขตามคำแนะนำ).
+Phase 10-01: Auto citation button (อ้างอิงอัตโนมัติ) — APA7 in-text citations + reference list.
 """
 import io
 import json
@@ -107,6 +108,45 @@ def _render_review_html(text: str) -> str:
                 mode = None
             out.append(line)
     return "\n".join(out)
+
+
+# ── Auto-citation (Phase 10-01) ────────────────────────────────────────────────
+
+MAX_CONTENT_CHARS = 3000
+
+CITATION_PROMPT_TEMPLATE = """คุณคือผู้ช่วยนักวิจัยที่เชี่ยวชาญด้านการอ้างอิงแบบ APA7
+
+งานของคุณ:
+1. อ่านเนื้อหางานวิจัยและรายชื่อเอกสารในฐานความรู้
+2. เพิ่มการอ้างอิงในวงเล็บ [ชื่อเอกสาร] ต่อท้ายประโยคหรือย่อหน้าที่เนื้อหาเกี่ยวข้องกับเอกสารนั้น
+3. สร้างรายการอ้างอิง (References) ท้ายเนื้อหาในรูปแบบ APA7
+
+กฎสำคัญ:
+- อ้างอิงเฉพาะเอกสารที่มีในรายการด้านล่าง ห้ามสร้างแหล่งอ้างอิงขึ้นเอง
+- ใส่ [ชื่อเอกสาร] เฉพาะที่เนื้อหาเกี่ยวข้องจริง ไม่ต้องใส่ทุกประโยค
+- รูปแบบการอ้างอิงในเนื้อหา: (ชื่อเอกสาร, n.d.) หรือ (ชื่อเอกสาร)
+- รายการอ้างอิงท้ายเนื้อหา: ใช้รูปแบบ APA7 โดยใช้ชื่อเอกสารเป็น Title ของแหล่งอ้างอิง
+
+เอกสารในฐานความรู้:
+{doc_context}
+
+เนื้อหาที่ต้องการเพิ่มการอ้างอิง:
+{content}
+
+ให้ผลลัพธ์เป็นเนื้อหาที่มีการอ้างอิงครบถ้วนพร้อมรายการอ้างอิงท้าย ไม่ต้องอธิบายเพิ่มเติม"""
+
+
+def _build_doc_context(doc_list: list) -> str:
+    """Return a numbered list of documents with title and summary for the citation prompt."""
+    if not doc_list:
+        return "ไม่มีเอกสารในฐานความรู้"
+    lines = []
+    for i, doc in enumerate(doc_list, 1):
+        title = doc.get("title", "ไม่ทราบชื่อ")
+        source_type = doc.get("source_type", "")
+        summary = doc.get("summary", "")[:200]  # keep prompt size manageable
+        lines.append(f"{i}. [{title}] ({source_type}) — {summary}")
+    return "\n".join(lines)
 
 
 def _ensure_saves_dir() -> None:
@@ -1045,5 +1085,78 @@ def render_editor_panel():
                 st.session_state["review_ai_result"] = {
                     "text": review_text,
                     "original_content": content,
+                }
+                st.rerun()
+
+    # --- Citation Approval Panel (Phase 10-01) ---
+    # Displayed BELOW expert review; requires explicit confirmation before replacing editor_content.
+    citation_result = st.session_state.get("citation_ai_result")
+    if citation_result:
+        st.divider()
+        st.markdown(
+            '<p style="font-size:1rem;font-weight:700;font-family:Prompt,sans-serif;">ผลการสร้างการอ้างอิง APA7</p>',
+            unsafe_allow_html=True,
+        )
+        original = citation_result["original_content"]
+        original_preview = (original[:100] + "...") if len(original) > 100 else original
+        st.info(
+            f"AI ได้เพิ่มการอ้างอิงจากเอกสาร {citation_result['doc_count']} รายการ\n\n"
+            f"**การยืนยันจะแทนที่เนื้อหาทั้งหมด** ในตัวแก้ไขด้วยเนื้อหาที่มีการอ้างอิง"
+        )
+        with st.expander("ดูเนื้อหาเดิม", expanded=False):
+            st.text(original_preview)
+        with st.container(border=True):
+            st.markdown(citation_result["text"])
+        cite_c1, cite_c2 = st.columns([1, 4])
+        with cite_c1:
+            if st.button("✅ ยืนยัน — ใส่การอ้างอิง", key="btn_confirm_citation", use_container_width=True):
+                result_text = citation_result["text"]
+                st.session_state["_editor_pending"] = result_text
+                st.session_state["_editor_select_start"] = 0
+                st.session_state["_editor_select_end"] = len(result_text)
+                st.session_state["_inhibit_sync"] = True
+                st.session_state["_editor_write_epoch"] = st.session_state.get("_editor_write_epoch", 0) + 1
+                st.session_state.pop("citation_ai_result", None)
+                st.rerun()
+        with cite_c2:
+            if st.button("ยกเลิก", key="btn_cancel_citation", use_container_width=True):
+                st.session_state.pop("citation_ai_result", None)
+                st.rerun()
+
+    # --- "อ้างอิงอัตโนมัติ" Button (Phase 10-01, Task 1) ---
+    st.divider()
+    _, cite_col, _ = st.columns([2, 1, 2])
+    with cite_col:
+        cite_btn = st.button("📚 อ้างอิงอัตโนมัติ", key="btn_auto_cite", use_container_width=True)
+
+    if cite_btn:
+        cite_content = st.session_state.get("editor_content", "").strip()
+        cite_doc_list = st.session_state.get("doc_list", [])
+        if not cite_content:
+            st.warning("กรุณาใส่เนื้อหาในตัวแก้ไขก่อนสร้างการอ้างอิง")
+        elif not cite_doc_list:
+            st.warning("กรุณาอัปโหลดเอกสารก่อนใช้งานฟีเจอร์นี้")
+        else:
+            from services.rag import stream_answer
+
+            # Truncate very long content to avoid token limit issues
+            if len(cite_content) > MAX_CONTENT_CHARS:
+                st.caption(
+                    f"เนื้อหายาวเกิน {MAX_CONTENT_CHARS} ตัวอักษร — ระบบจะวิเคราะห์เฉพาะส่วนแรก"
+                )
+                cite_content = cite_content[:MAX_CONTENT_CHARS]
+
+            with st.spinner("กำลังวิเคราะห์และสร้างการอ้างอิง..."):
+                doc_context = _build_doc_context(cite_doc_list)
+                query = CITATION_PROMPT_TEMPLATE.format(
+                    doc_context=doc_context, content=cite_content
+                )
+                gen, _state, _citations = stream_answer(query, cite_doc_list)
+                cited_text = st.write_stream(gen)
+            if cited_text:
+                st.session_state["citation_ai_result"] = {
+                    "text": cited_text,
+                    "original_content": st.session_state.get("editor_content", "").strip(),
+                    "doc_count": len(cite_doc_list),
                 }
                 st.rerun()
